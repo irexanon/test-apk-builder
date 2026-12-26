@@ -1,0 +1,83 @@
+name: Build English AppTwin & KongyeSpace
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apptwin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install SDK 36 & NDK 29
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.13846066'
+      - name: Generate ephemeral release keystore & build AppTwin English
+        working-directory: AppTwin
+        run: |
+          chmod +x ./gradlew
+          keytool -genkeypair -v -keystore /tmp/apptwin.jks -storetype JKS -keyalg RSA -keysize 2048 -validity 10000 -alias apptwin -storepass android123 -keypass android123 -dname "CN=AppTwin,O=OpenSource,C=US"
+          KEYSTORE_PATH=/tmp/apptwin.jks KEYSTORE_PASSWORD=android123 KEY_ALIAS=apptwin KEY_PASSWORD=android123 \
+            ./gradlew :app:assembleRuntimeProbeRelease -PAPP_VERSION_NAME=0.1.12-en -PAPP_VERSION_CODE=1012
+          mkdir -p ../dist
+          cp app/build/outputs/apk/runtimeProbe/release/*.apk ../dist/AppTwin-English-v0.1.12.apk
+          ls -lh ../dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apptwin-en-apk
+          path: dist/AppTwin-English-v0.1.12.apk
+
+  build-kongye:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android 37 SDK & NDK r21e
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" "platforms;android-37.0" "build-tools;36.0.0" "ndk;21.4.7075529"
+      - name: Build KongyeSpace English APK
+        working-directory: KongyeLocation
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:assembleDebug
+          mkdir -p ../dist
+          cp app/build/outputs/apk/debug/app-debug.apk ../dist/KongyeSpace-English-v1.0.28.apk
+          ls -lh ../dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kongye-en-apk
+          path: dist/KongyeSpace-English-v1.0.28.apk
+
+  release:
+    needs: [ build-apptwin, build-kongye ]
+    if: always() && (needs.build-apptwin.result == 'success' || needs.build-kongye.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: english-builds
+          name: English Builds (AppTwin & KongyeSpace)
+          body: "100% English-translated builds of AppTwin (v0.1.12) and KongyeSpace (v1.0.28) with untouched virtualization engines."
+          files: artifacts/*.apk
+          make_latest: true

@@ -1,0 +1,97 @@
+name: Build MultiSpace & SecondSpace Test APKs
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-multispace:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK components
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0" "cmake;3.22.1"
+
+      - name: Clone MultiSpace
+        run: |
+          git clone --depth 1 https://github.com/duskstarxiao/multispace.git multispace
+          chmod +x multispace/gradlew
+
+      - name: Build MultiSpace APK
+        working-directory: multispace
+        run: |
+          ./gradlew :app:assembleDebug --console=plain
+          APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          cp "$APK" ../MultiSpace-test-debug.apk
+          ls -lh ../MultiSpace-test-debug.apk
+
+      - name: Upload MultiSpace Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MultiSpace-APK
+          path: MultiSpace-test-debug.apk
+
+  build-secondspace:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK components
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+
+      - name: Clone SecondSpace
+        run: |
+          git clone --depth 1 https://github.com/AdeelWajid/secondspace.git secondspace
+          chmod +x secondspace/gradlew
+
+      - name: Build SecondSpace APK
+        working-directory: secondspace
+        run: |
+          ./gradlew :app:assembleDebug --console=plain
+          APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          cp "$APK" ../SecondSpace-test-debug.apk
+          ls -lh ../SecondSpace-test-debug.apk
+
+      - name: Upload SecondSpace Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SecondSpace-APK
+          path: SecondSpace-test-debug.apk
+
+  publish-release:
+    needs: [build-multispace, build-secondspace]
+    if: always() && (needs.build-multispace.result == 'success' || needs.build-secondspace.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built APKs
+        uses: actions/download-artifact@v4
+        with:
+          path: apks
+          merge-multiple: true
+
+      - name: List APKs
+        run: ls -lh apks/
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: test-builds
+          name: MultiSpace & SecondSpace Test Builds
+          files: apks/*.apk
